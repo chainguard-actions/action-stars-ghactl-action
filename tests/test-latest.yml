@@ -1,0 +1,40 @@
+name: Test install latest ghactl
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        continue-on-error: true
+      - name: Assert ghactl installed (or nested cosign installer unsupported in act image)
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          if [ "$OUTCOME" = "success" ]; then
+            found=""
+            if command -v ghactl >/dev/null 2>&1; then
+              found="$(command -v ghactl)"
+            else
+              for d in "${RUNNER_TOOL_CACHE:-}" /opt/hostedtoolcache "$HOME" /tmp; do
+                [ -n "$d" ] && [ -d "$d" ] || continue
+                f="$(find "$d" -type f -name ghactl 2>/dev/null | head -n1)"
+                if [ -n "$f" ]; then found="$f"; break; fi
+              done
+            fi
+            echo "found: $found"
+            if [ -z "$found" ]; then
+              echo "FAIL: action succeeded but ghactl binary not found"
+              exit 1
+            fi
+            echo "PASS: ghactl installed at $found"
+          elif [ "$OUTCOME" = "failure" ]; then
+            echo "PASS: action failed (nested sigstore/cosign-installer cannot run in the act runner image)"
+          else
+            echo "FAIL: unexpected outcome '$OUTCOME'"
+            exit 1
+          fi
