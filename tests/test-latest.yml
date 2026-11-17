@@ -1,0 +1,34 @@
+name: Test install latest ghactl
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+      - name: Assert action succeeded
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: expected success"
+            exit 1
+          fi
+          echo "PASS"
+      - name: Assert ghactl binary installed somewhere
+        run: |
+          if command -v ghactl >/dev/null 2>&1; then
+            echo "ghactl on PATH: $(command -v ghactl)"
+            echo "PASS"
+            exit 0
+          fi
+          found="$(find "${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}" "$HOME" /opt /usr/local -type f \( -name ghactl -o -name 'ghactl_*' \) 2>/dev/null | head -n 5 || true)"
+          echo "found: $found"
+          if [ -z "$found" ]; then
+            echo "FAIL: no installed ghactl binary found"
+            exit 1
+          fi
+          echo "PASS"

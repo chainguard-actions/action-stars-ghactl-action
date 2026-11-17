@@ -1,0 +1,35 @@
+name: Test install explicit ghactl version (v-prefixed)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: ver
+        name: Resolve latest release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(curl -sSfL -H "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/action-stars/ghactl/releases/latest | jq -r '.tag_name')"
+          echo "tag: $tag"
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "FAIL: could not resolve tag"
+            exit 1
+          fi
+          case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - id: action
+        uses: .
+        with:
+          version: ${{ steps.ver.outputs.tag }}
+      - name: Assert action succeeded
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          if [ "$OUTCOME" != "success" ]; then
+            echo "FAIL: expected success"
+            exit 1
+          fi
+          echo "PASS"
