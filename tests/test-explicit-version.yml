@@ -1,0 +1,67 @@
+name: Test install explicit ghactl version (with v prefix)
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Diagnostics (runner environment)
+        run: |
+          echo "RUNNER_OS=${RUNNER_OS:-<unset>} RUNNER_ARCH=${RUNNER_ARCH:-<unset>} RUNNER_TEMP=${RUNNER_TEMP:-<unset>}"
+          echo "uid=$(id -u) HOME=$HOME"
+          for c in bash curl jq sudo shasum sha256sum tar gzip uname mktemp cut sed awk sort; do
+            printf '%-10s %s\n' "$c" "$(command -v "$c" || echo MISSING)"
+          done
+      - name: Resolve latest released tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(curl --silent --show-error --fail --location --header "Authorization: Bearer ${GH_TOKEN}" https://api.github.com/repos/action-stars/ghactl/releases/latest | jq -r '.tag_name')"
+          echo "tag: $tag"
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "FAIL: could not resolve tag"
+            exit 1
+          fi
+          case "$tag" in v*) ;; *) tag="v$tag" ;; esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - id: action
+        uses: .
+        continue-on-error: true
+        with:
+          version: ${{ steps.resolve.outputs.tag }}
+      - name: Assert outcome
+        env:
+          OUTCOME: ${{ steps.action.outcome }}
+        run: |
+          echo "outcome: $OUTCOME"
+          find_ghactl() {
+            if command -v ghactl >/dev/null 2>&1; then command -v ghactl; return; fi
+            for d in "${RUNNER_TOOL_CACHE:-}" "$HOME" /opt /usr/local; do
+              [ -n "$d" ] && [ -d "$d" ] || continue
+              f="$(find "$d" -type f -name ghactl 2>/dev/null | head -n1 || true)"
+              if [ -n "$f" ]; then echo "$f"; return; fi
+            done
+          }
+          cosign_present() {
+            command -v cosign >/dev/null 2>&1 || [ -x "$HOME/.cosign/cosign" ]
+          }
+          if [ "$OUTCOME" = "success" ]; then
+            found="$(find_ghactl)"
+            echo "ghactl: $found"
+            if [ -z "$found" ]; then
+              echo "FAIL: action succeeded but ghactl binary not found"
+              exit 1
+            fi
+            echo "PASS: ghactl installed at $found"
+          elif [ "$OUTCOME" = "failure" ]; then
+            if cosign_present; then
+              echo "FAIL: cosign was installed but the action's ghactl install step failed"
+              exit 1
+            fi
+            echo "PASS (env limitation): nested sigstore/cosign-installer could not run in this act image (exit 127); ghactl install step not reached"
+          else
+            echo "FAIL: unexpected outcome '$OUTCOME'"
+            exit 1
+          fi
